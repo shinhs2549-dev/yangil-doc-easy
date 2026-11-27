@@ -14,7 +14,7 @@ const isReport = params.get('doc') === 'report';
 const absId = params.get('abs');
 let pad = null;
 
-if (DEMO) document.body.insertAdjacentHTML('afterbegin', '<div class="demo-bar">체험 모드 · 학생이 작성한 기기에서만 열립니다</div>');
+if (DEMO) document.body.insertAdjacentHTML('afterbegin', '<div class="demo-bar">체험 모드 · 학생이 작성한 기기에서만 열립니다 · <a href="demo.html">시연 안내로</a></div>');
 
 const header = absId ? `<header class="top center"><b>결석 신고서 확인</b></header>`
   : `<header class="top center"><b>교외체험학습 ${isReport ? '결과보고서' : '신청서'} 확인</b></header>`;

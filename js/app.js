@@ -16,7 +16,7 @@ const S = { user: null, apps: [], abs: [], scores: null, cur: null, pad: null, b
 const NOT_COUNTED = ['draft', 'returned', 'rejected', 'cancelled'];
 const EDITABLE = ['draft', 'guardian_pending', 'returned'];
 
-if (DEMO) document.body.insertAdjacentHTML('afterbegin', '<div class="demo-bar">체험 모드 · 데이터가 이 기기에만 저장됩니다</div>');
+if (DEMO) document.body.insertAdjacentHTML('afterbegin', '<div class="demo-bar">체험 모드 · 데이터가 이 기기에만 저장됩니다 · <a href="demo.html">시연 안내로</a></div>');
 
 store.onAuth(async u => {
   if (S.busy) return;

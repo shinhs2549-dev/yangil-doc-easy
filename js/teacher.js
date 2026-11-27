@@ -27,7 +27,7 @@ const myTurn = e => { if (e.kind === 'track') return false; const f = stageOf(D(
 const IN_PROGRESS = ['guardian_pending', 'submitted', 'hr_ok', 'head_ok', 'vice_ok'];
 const fmtN = n => Number.isInteger(n) ? n : +n.toFixed(1);
 
-if (DEMO) document.body.insertAdjacentHTML('afterbegin', `<div class="demo-bar">체험 모드 · 가입 코드 담임 <b>${DEMO_JOIN_CODE}</b> / 부장·교감·교장 <b>${DEMO_ADMIN_CODE}</b></div>`);
+if (DEMO) document.body.insertAdjacentHTML('afterbegin', `<div class="demo-bar">체험 모드 · 가입 코드 담임 <b>${DEMO_JOIN_CODE}</b> / 부장·교감·교장 <b>${DEMO_ADMIN_CODE}</b> · <a href="demo.html">시연 안내로</a></div>`);
 
 store.onAuth(async u => {
   if (T.busy) return;

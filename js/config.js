@@ -13,6 +13,7 @@ export const FIREBASE_CONFIG = {
 // ===== 학교 규정 =====
 export const SCHOOL = {
   name: '양일고등학교',
+  principalName: '류호천', // 시연용 예시 데이터에 쓰는 교장 이름
   annualLimit: 20,          // 연간 출석인정 일수
   applyDeadlineDays: 3,     // 신청서: 시작일 (3)일 이전까지
   reportDeadlineDays: 7,    // 보고서: 종료 후 (7)일 이내

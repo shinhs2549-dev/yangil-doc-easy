@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1f3a6b">
+<title>시연 안내 · 양일고 체험학습·결석계·성적 확인</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="css/style.css">
+<style>
+.hero{background:var(--navy);color:#fff;padding:28px 18px 22px;text-align:center}
+.hero h1{margin:0 0 6px;font-size:22px}.hero p{margin:0;color:#c9d4ea;font-size:14.5px}
+.roles{display:grid;gap:10px;grid-template-columns:1fr}
+@media(min-width:700px){.roles{grid-template-columns:1fr 1fr}}
+.role{display:flex;gap:12px;align-items:flex-start;cursor:pointer;margin:0}
+.role:hover{border-color:var(--navy2)}
+.role .ico{font-size:28px;line-height:1}
+.role h3{margin:0 0 4px;font-size:16.5px}.role p{margin:0;font-size:13.5px;color:var(--muted)}
+.role ul{margin:6px 0 0;padding-left:16px;font-size:13.5px}
+.flowline{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13.5px}
+.flowline span{background:#eef1f6;border-radius:8px;padding:5px 9px;font-weight:700}
+</style>
+</head>
+<body>
+<div class="hero"><h1>양일고 체험학습 · 결석계 · 성적 확인</h1><p>시연 안내 — 역할을 골라 화면을 바로 볼 수 있어요</p></div>
+<main class="wrap" id="app"><p class="loading">불러오는 중…</p></main>
+<script type="module">
+import { DEMO, SCHOOL } from './js/config.js';
+import { seedDemo, clearDemo } from './js/demo-seed.js';
+const $ = s => document.querySelector(s);
+const root = $('#app');
+const has = () => !!localStorage.getItem('demo_apps');
+
+function render() {
+  if (!DEMO) { root.innerHTML = '<section class="card center"><p>실제 운영(Firebase 연결) 중에는 시연 페이지를 쓸 수 없습니다.</p><a class="btn primary" href="index.html">학생 화면으로</a></section>'; return; }
+  const ready = has();
+  root.innerHTML = `
+  <section class="card">
+    <h2><i>1</i>예시 데이터 채우기</h2>
+    <p class="muted sm" style="margin-top:0">결재 단계마다 서류가 하나씩 있는 상태로 채웁니다. 데이터는 <b>이 기기 브라우저에만</b> 저장되고, 다시 누르면 처음 상태로 돌아갑니다.</p>
+    <button class="btn primary block big" id="seed">${ready ? '처음 상태로 다시 채우기' : '예시 데이터 채우기'}</button>
+    <p class="sm" id="msg">${ready ? '✅ 예시 데이터가 들어 있습니다.' : ''}</p>
+  </section>
+
+  <section class="card">
+    <h2><i>2</i>전체 흐름</h2>
+    <p class="sub-h" style="margin-top:0">교외체험학습</p>
+    <div class="flowline"><span>학생 신청</span>→<span>보호자 서명(문자 링크)</span>→<span>담임</span>→<span>학년부장</span>→<span>교감</span>→<span>교장</span>→<span>통보서 자동 작성</span>→<span>결과보고서</span></div>
+    <p class="sub-h">결석계</p>
+    <div class="flowline"><span>학생 작성</span>→<span>보호자 서명·학부모 의견서</span>→<span>담임교사 확인서</span>→<span>PDF 인쇄</span></div>
+    <p class="sub-h">성적 확인</p>
+    <div class="flowline"><span>교과 선생님 PDF 업로드</span>→<span>학생별 자동 분류</span>→<span>문자 안내</span>→<span>학생 확인·서명/이의</span>→<span>서명본 PDF</span></div>
+  </section>
+
+  <h2 class="sec">3. 역할을 골라 보기 ${ready ? '' : '<small>(먼저 예시 데이터를 채워 주세요)</small>'}</h2>
+  <div class="roles">
+    ${role('t_prin', '👔', `교장 ${SCHOOL.principalName || ''}`, '최종 결재', ['교장 결재 대기 1건 (정하늘 · 평창)', '여러 건을 한 번에 결재하는 일괄 결재'])}
+    ${role('t_vice', '📋', '교감', '교감 결재', ['교감 결재 대기 1건 (이영희 · 경주 답사)'])}
+    ${role('t_head2', '🗂️', '2학년부장', '학년 전체 결재', ['부장 결재 대기 1건 (김철수 · 부산)', '2학년 학생 서류만 보임'])}
+    ${role('t_hr27', '🧑‍🏫', '2학년 7반 담임 (이인승)', '담임 결재 · 결석계 확인 · 성적 확인', ['체험학습 담임 결재 대기 1건 (홍길동 · 제주 5일)', '결과보고서 결재 1건 (박민준 · 오사카)', '결석계 확인 1건 (김철수 · 학부모 의견서)', '여행지리 수행평가 성적 확인 현황·문자 보내기'])}
+    ${role('u_20701', '🎒', '학생 (2-7 홍길동)', '신청·결석계·성적 확인', ['내 체험학습 신청 진행 상황', '새 신청서·결석계 작성', '여행지리 성적 확인하고 서명하기'], 'index.html')}
+    ${role('guardian', '👪', '보호자 (최서연 아버지)', '문자로 받은 링크를 연 화면', ['로그인 없이 신청서 확인', '손가락으로 서명하고 제출'], 'guardian.html?id=demo_20705')}
+  </div>
+  <section class="card" style="margin-top:14px">
+    <p class="sm muted" style="margin:0">시연 계정 비밀번호는 모두 <b>123456</b> (학생 로그인: 학번 20701~20706). 화면 위 '로그아웃' 후 이 페이지로 돌아오면 다른 역할로 바꿀 수 있어요.</p>
+    <div class="toolbar" style="margin-top:10px"><button class="btn sm ghost" id="clear">예시 데이터 모두 지우기</button></div>
+  </section>`;
+  $('#seed').onclick = async () => {
+    $('#seed').disabled = true;
+    try { await seedDemo(t => { $('#msg').textContent = t; }); render(); }
+    catch (e) { console.error(e); $('#msg').textContent = '채우지 못했습니다: ' + e.message; $('#seed').disabled = false; }
+  };
+  $('#clear').onclick = () => { clearDemo(); render(); };
+  document.querySelectorAll('.role').forEach(el => el.onclick = () => {
+    if (!has()) { $('#msg').textContent = '먼저 예시 데이터를 채워 주세요.'; window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    const uid = el.dataset.uid;
+    if (uid !== 'guardian') localStorage.setItem('demo_session', JSON.stringify(uid));
+    location.href = el.dataset.href;
+  });
+}
+function role(uid, ico, title, sub, items, href = 'teacher.html') {
+  return `<article class="card role" data-uid="${uid}" data-href="${href}"><div class="ico">${ico}</div>
+    <div><h3>${title}</h3><p>${sub}</p><ul>${items.map(i => `<li>${i}</li>`).join('')}</ul></div></article>`;
+}
+render();
+</script>
+</body>
+</html>

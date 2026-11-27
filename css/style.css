@@ -234,3 +234,4 @@ textarea#rt,textarea#body{width:100%;padding:10px;border:1px solid #cfd5e2;borde
 input[type=file]{max-width:100%}
 html,body{overflow-x:hidden}
 @media(max-width:480px){.top .hdr-btns .btn{padding:6px 9px;font-size:12.5px}.top .muted{font-size:13px}}
+.demo-bar a{color:#7a5b00;font-weight:700}
