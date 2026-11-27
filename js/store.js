@@ -9,6 +9,7 @@ const pwOf = pw => pw + SCHOOL.pwSuffix;
 const clean = o => JSON.parse(JSON.stringify(o)); // undefined 제거
 const teacherEmail = tid => `t.${tid.toLowerCase()}@${SCHOOL.emailDomain}`;
 const ACTIVE = ['guardian_pending', 'submitted', 'hr_ok', 'head_ok', 'vice_ok', 'approved', 'returned', 'rejected'];
+const ROSTER_MSG = '학교 학생 명단과 맞지 않습니다. 학번·이름·휴대폰 번호를 다시 확인하고, 그래도 안 되면 담임 선생님께 문의하세요.';
 export const DEMO_JOIN_CODE = 'yangil';        // 체험 모드: 담임
 export const DEMO_ADMIN_CODE = 'yangiladmin';  // 체험 모드: 부장·교감·교장
 const isManager = d => !!(d.head || d.vice || d.principal);
@@ -49,11 +50,13 @@ const firebaseStore = {
   async register({ sid, name, phone }) {
     const { auth, A, db, F } = await initFb();
     try {
-      const cred = await A.createUserWithEmailAndPassword(auth, emailOf(sid), pwOf(phone.replace(/\D/g, '').slice(-4)));
-      const prof = { role: 'student', sid, name, phone, ...parseSid(sid), createdAt: Date.now() };
-      await F.setDoc(F.doc(db, 'users', cred.user.uid), prof);
+      const phone4 = phone.replace(/\D/g, '').slice(-4);
+      const cred = await A.createUserWithEmailAndPassword(auth, emailOf(sid), pwOf(phone4));
+      const prof = { role: 'student', sid, name, phone, phone4, ...parseSid(sid), createdAt: Date.now() };
+      try { await F.setDoc(F.doc(db, 'users', cred.user.uid), prof); }
+      catch (e) { await cred.user.delete().catch(() => {}); throw new Error(ROSTER_MSG); }
       return { uid: cred.user.uid, ...prof };
-    } catch (e) { throw new Error(authMsg(e)); }
+    } catch (e) { throw e.code ? new Error(authMsg(e)) : e; }
   },
   async login(sid, pw) {
     const { auth, A } = await initFb();
@@ -187,6 +190,88 @@ const firebaseStore = {
   },
   async absUpdate(id, patch) { const { db, F } = await initFb(); await F.updateDoc(F.doc(db, 'absences', id), clean({ ...patch, updatedAt: Date.now() })); },
 
+  // ----- 학생 명단 -----
+  async rosterSave(rows) {
+    const { db, F } = await initFb();
+    for (let i = 0; i < rows.length; i += 400) {
+      const b = F.writeBatch(db);
+      rows.slice(i, i + 400).forEach(r => b.set(F.doc(db, 'roster', r.sid), clean(r)));
+      await b.commit();
+    }
+  },
+  async rosterAll() {
+    const { db, F } = await initFb();
+    const out = {};
+    (await F.getDocs(F.collection(db, 'roster'))).forEach(d => out[d.id] = d.data());
+    return out;
+  },
+  // ----- 성적 확인 -----
+  async assessCreate(meta) {
+    const { db, F } = await initFb();
+    const ref = F.doc(F.collection(db, 'assessments'));
+    await F.setDoc(ref, clean({ ...meta, createdAt: Date.now() }));
+    return ref.id;
+  },
+  async assessMine(uid) {
+    const { db, F } = await initFb();
+    const snap = await F.getDocs(F.query(F.collection(db, 'assessments'), F.where('ownerUid', '==', uid)));
+    return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  },
+  async assessGet(id) { const { db, F } = await initFb(); const s = await F.getDoc(F.doc(db, 'assessments', id)); return s.exists() ? { id, ...s.data() } : null; },
+  async assessUpdate(id, patch) { const { db, F } = await initFb(); await F.updateDoc(F.doc(db, 'assessments', id), clean(patch)); },
+  async assessRemove(id, uid) {
+    const { db, F } = await initFb();
+    for (const c of ['scorePages', 'scorePdfs', 'scoreConfirms']) {
+      const s = await F.getDocs(F.query(F.collection(db, c), F.where('aid', '==', id), F.where('ownerUid', '==', uid)));
+      for (let i = 0; i < s.docs.length; i += 400) { const b = F.writeBatch(db); s.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); }
+    }
+    await F.deleteDoc(F.doc(db, 'assessments', id));
+  },
+  // 쪽 정보(scorePages)와 PDF 내용(scorePdfs)을 따로 저장 — 목록을 볼 때 PDF까지 받지 않도록
+  async pagesPut(pages) {
+    const { db, F } = await initFb();
+    for (let i = 0; i < pages.length; i += 15) {
+      const b = F.writeBatch(db);
+      pages.slice(i, i + 15).forEach(({ b64, ...p }) => {
+        const id = `${p.aid}_${p.sid}`;
+        b.set(F.doc(db, 'scorePages', id), clean(p));
+        b.set(F.doc(db, 'scorePdfs', id), { aid: p.aid, sid: p.sid, ownerUid: p.ownerUid, b64 });
+      });
+      await b.commit();
+    }
+  },
+  async pdfGet(pid) { const { db, F } = await initFb(); const s = await F.getDoc(F.doc(db, 'scorePdfs', pid)); return s.exists() ? s.data().b64 : null; },
+  async pdfsOf(aid, uid) {
+    const { db, F } = await initFb();
+    const s = await F.getDocs(F.query(F.collection(db, 'scorePdfs'), F.where('aid', '==', aid), F.where('ownerUid', '==', uid)));
+    const out = {}; s.forEach(d => out[d.id] = d.data().b64); return out;
+  },
+  async pagesOf(aid, uid) {
+    const { db, F } = await initFb();
+    const s = await F.getDocs(F.query(F.collection(db, 'scorePages'), F.where('aid', '==', aid), F.where('ownerUid', '==', uid)));
+    return s.docs.map(d => ({ id: d.id, ...d.data() }));
+  },
+  async pageGet(pid) { const { db, F } = await initFb(); const s = await F.getDoc(F.doc(db, 'scorePages', pid)); return s.exists() ? { id: pid, ...s.data() } : null; },
+  async myScores(sid) {
+    const { db, F } = await initFb();
+    const [ps, cs] = await Promise.all([
+      F.getDocs(F.query(F.collection(db, 'scorePages'), F.where('sid', '==', sid))),
+      F.getDocs(F.query(F.collection(db, 'scoreConfirms'), F.where('sid', '==', sid)))
+    ]);
+    const conf = {}; cs.forEach(d => conf[d.id] = d.data());
+    const pages = ps.docs.map(d => ({ id: d.id, ...d.data() }));
+    const metas = await Promise.all([...new Set(pages.map(p => p.aid))].map(id => this.assessGet(id)));
+    const am = {}; metas.filter(Boolean).forEach(m => am[m.id] = m);
+    return pages.filter(p => am[p.aid]).map(p => ({ page: p, assess: am[p.aid], confirm: conf[p.id] || null }));
+  },
+  async confirmsOf(aid, uid) {
+    const { db, F } = await initFb();
+    const s = await F.getDocs(F.query(F.collection(db, 'scoreConfirms'), F.where('aid', '==', aid), F.where('ownerUid', '==', uid)));
+    const out = {}; s.forEach(d => out[d.id] = d.data()); return out;
+  },
+  async confirmSet(pid, data) { const { db, F } = await initFb(); await F.setDoc(F.doc(db, 'scoreConfirms', pid), clean(data), { merge: true }); },
+  async confirmDelete(pid) { const { db, F } = await initFb(); await F.deleteDoc(F.doc(db, 'scoreConfirms', pid)); },
+
   // ----- 비밀번호 변경 -----
   async changePassword(user, cur, next) {
     const { auth, A } = await initFb();
@@ -215,8 +300,10 @@ const demoStore = {
   async register({ sid, name, phone }) {
     const users = LS.get('demo_users', {});
     if (Object.values(users).some(u => u.sid === sid)) throw new Error('이미 등록된 학번입니다. 로그인해 주세요.');
+    const roster = LS.get('demo_roster', {}), phone4 = phone.replace(/\D/g, '').slice(-4);
+    if (Object.keys(roster).length && !(roster[sid] && roster[sid].name === name && roster[sid].phone4 === phone4)) throw new Error(ROSTER_MSG);
     const uid = 'u_' + sid;
-    users[uid] = { role: 'student', sid, name, phone, ...parseSid(sid), pw: phone.replace(/\D/g, '').slice(-4), createdAt: Date.now() };
+    users[uid] = { role: 'student', sid, name, phone, phone4, ...parseSid(sid), pw: phone4, createdAt: Date.now() };
     LS.set('demo_users', users); LS.set('demo_session', uid);
     return { uid, ...users[uid] };
   },
@@ -308,6 +395,34 @@ const demoStore = {
     for (const [k, v] of Object.entries(clean({ ...patch, updatedAt: Date.now() }))) setPath(all[id], k, v);
     LS.set('demo_abs', all);
   },
+  async rosterSave(rows) { const r = LS.get('demo_roster', {}); rows.forEach(x => r[x.sid] = x); LS.set('demo_roster', r); },
+  async rosterAll() { return LS.get('demo_roster', {}); },
+  async assessCreate(meta) { const all = LS.get('demo_assess', {}), id = rid(); all[id] = clean({ ...meta, id, createdAt: Date.now() }); LS.set('demo_assess', all); return id; },
+  async assessMine(uid) { return Object.values(LS.get('demo_assess', {})).filter(a => a.ownerUid === uid); },
+  async assessGet(id) { return LS.get('demo_assess', {})[id] || null; },
+  async assessUpdate(id, patch) { const all = LS.get('demo_assess', {}); Object.assign(all[id], clean(patch)); LS.set('demo_assess', all); },
+  async assessRemove(id) {
+    const all = LS.get('demo_assess', {}); delete all[id]; LS.set('demo_assess', all);
+    for (const k of ['demo_pages', 'demo_conf', 'demo_pdfs']) { const m = LS.get(k, {}); for (const p in m) if (p.startsWith(id + '_')) delete m[p]; LS.set(k, m); }
+  },
+  async pagesPut(pages) {
+    const m = LS.get('demo_pages', {}), f = LS.get('demo_pdfs', {});
+    pages.forEach(({ b64, ...p }) => { const id = `${p.aid}_${p.sid}`; m[id] = clean(p); f[id] = b64; });
+    LS.set('demo_pages', m);
+    try { localStorage.setItem('demo_pdfs', JSON.stringify(f)); } catch { throw new Error('체험 모드는 브라우저 저장 용량이 작아 PDF를 다 저장하지 못했습니다. 실제 운영(Firebase)에서는 문제없습니다.'); }
+  },
+  async pdfGet(pid) { return LS.get('demo_pdfs', {})[pid] || null; },
+  async pdfsOf(aid) { const out = {}; for (const [k, v] of Object.entries(LS.get('demo_pdfs', {}))) if (k.startsWith(aid + '_')) out[k] = v; return out; },
+  async pagesOf(aid) { return Object.entries(LS.get('demo_pages', {})).filter(([, p]) => p.aid === aid).map(([id, p]) => ({ id, ...p })); },
+  async pageGet(pid) { const p = LS.get('demo_pages', {})[pid]; return p ? { id: pid, ...p } : null; },
+  async myScores(sid) {
+    const pages = Object.entries(LS.get('demo_pages', {})).filter(([, p]) => p.sid === sid).map(([id, p]) => ({ id, ...p }));
+    const conf = LS.get('demo_conf', {}), am = LS.get('demo_assess', {});
+    return pages.filter(p => am[p.aid]).map(p => ({ page: p, assess: am[p.aid], confirm: conf[p.id] || null }));
+  },
+  async confirmsOf(aid) { const out = {}; for (const [k, v] of Object.entries(LS.get('demo_conf', {}))) if (v.aid === aid) out[k] = v; return out; },
+  async confirmSet(pid, data) { const m = LS.get('demo_conf', {}); m[pid] = clean({ ...(m[pid] || {}), ...data }); LS.set('demo_conf', m); },
+  async confirmDelete(pid) { const m = LS.get('demo_conf', {}); delete m[pid]; LS.set('demo_conf', m); },
   async changePassword(user, cur, next) {
     const users = LS.get('demo_users', {});
     if (users[user.uid]?.pw !== cur) throw new Error('현재 비밀번호가 맞지 않습니다.');

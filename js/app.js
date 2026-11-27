@@ -5,12 +5,14 @@ import * as Cal from './calendar.js';
 import { CALENDAR_LOADED } from './calendar-data.js';
 import { applicationPageHTML, reportPageHTML, openPreview, pdfName, reportPdfName, absencePages, absPdfName } from './form-pdf.js';
 import { absHome, absForm } from './absence.js';
+import { scoreHome, scoreTodo } from './score-student.js';
 import { passwordModal } from './account.js';
 import { SignPad } from './sign.js';
 import { $, $$, esc, fmtPhone, bindPhone, toast, dialog, chip, chipR, LEARN, periodText } from './ui.js';
 
 const root = $('#app');
-const S = { user: null, apps: [], abs: [], cur: null, pad: null, busy: false, tab: 'trip' };
+const S = { user: null, apps: [], abs: [], scores: null, cur: null, pad: null, busy: false,
+  tab: ['trip', 'abs', 'score'].includes(new URLSearchParams(location.search).get('tab')) ? new URLSearchParams(location.search).get('tab') : 'trip' };
 const NOT_COUNTED = ['draft', 'returned', 'rejected', 'cancelled'];
 const EDITABLE = ['draft', 'guardian_pending', 'returned'];
 
@@ -25,8 +27,8 @@ store.onAuth(async u => {
 
 async function loadApps() {
   const by = (a, b) => (b.createdAt || 0) - (a.createdAt || 0);
-  const [apps, abs] = await Promise.all([store.listMine(S.user.uid), store.absMine(S.user.uid)]);
-  S.apps = apps.sort(by); S.abs = abs.sort(by);
+  const [apps, abs, scores] = await Promise.all([store.listMine(S.user.uid), store.absMine(S.user.uid), store.myScores(S.user.sid).catch(() => [])]);
+  S.apps = apps.sort(by); S.abs = abs.sort(by); S.scores = scores;
 }
 function usedDays(year, excludeId) {
   return S.apps.filter(a => a.id !== excludeId && !NOT_COUNTED.includes(a.status) && a.schoolYear === year)
@@ -107,13 +109,15 @@ function home() {
     <div class="seg main-seg">
       <label><input type="radio" name="mtab" value="trip" ${S.tab === 'trip' ? 'checked' : ''}><span>교외체험학습</span></label>
       <label><input type="radio" name="mtab" value="abs" ${S.tab === 'abs' ? 'checked' : ''}><span>결석계${absTodo ? ` <b class="badge">${absTodo}</b>` : ''}</span></label>
+      <label><input type="radio" name="mtab" value="score" ${S.tab === 'score' ? 'checked' : ''}><span>성적 확인${S.scores && scoreTodo(S.scores) ? ` <b class="badge">${scoreTodo(S.scores)}</b>` : ''}</span></label>
     </div>
     <div id="tabBody"></div>
   </main>`;
-  $('#out').onclick = async () => { await store.logout(); S.user = null; login(); };
+  $('#out').onclick = async () => { await store.logout(); S.user = null; S.scores = null; login(); };
   $('#pw').onclick = () => passwordModal(S.user);
   $$('[name=mtab]').forEach(r => r.onchange = () => { S.tab = r.value; home(); });
   if (S.tab === 'abs') return absHome(ctx(), $('#tabBody'));
+  if (S.tab === 'score') return scoreHome(ctx(), $('#tabBody'));
   $('#tabBody').innerHTML = `
     <section class="card usage">
       <div class="row"><span>${yr}학년도 출석인정 사용</span><b>${fmtDays(used)} / ${SCHOOL.annualLimit}일</b></div>

@@ -5,6 +5,7 @@ import * as Cal from './calendar.js';
 import { applicationPageHTML, reportPageHTML, previewPages, printPages, savePdf, pdfName, reportPdfName, bothPdfName } from './form-pdf.js';
 import { passwordModal } from './account.js';
 import { absTeacherHome, absTeacherDetail, absTodoCount } from './absence-teacher.js';
+import { scoreTeacherHome } from './score-teacher.js';
 import { SignPad } from './sign.js';
 import { $, $$, esc, toast, dialog, prompt, chip, chipR, LEARN, periodText } from './ui.js';
 
@@ -41,7 +42,7 @@ function dutyText(d = {}) {
   if (d.head) t.push(`${d.head.grade}학년부장`);
   if (d.vice) t.push('교감');
   if (d.principal) t.push('교장');
-  return t.join(' · ') || '업무 미지정';
+  return t.join(' · ') || '교과 담당';
 }
 
 async function load() {
@@ -61,6 +62,7 @@ function chromeTop() {
     <div class="seg main-seg">
       <label><input type="radio" name="mode" value="trip" ${T.mode === 'trip' ? 'checked' : ''}><span>교외체험학습${tripN ? ` <b class="badge">${tripN}</b>` : ''}</span></label>
       <label><input type="radio" name="mode" value="abs" ${T.mode === 'abs' ? 'checked' : ''}><span>결석계${absN ? ` <b class="badge">${absN}</b>` : ''}</span></label>
+      <label><input type="radio" name="mode" value="score" ${T.mode === 'score' ? 'checked' : ''}><span>성적 확인</span></label>
     </div>`;
 }
 function bindChrome() {
@@ -99,7 +101,7 @@ function login() {
         <label>비밀번호 <small>6자 이상</small><input name="pw" type="password" autocomplete="new-password" required></label>
         <label>이름<input name="name" required></label>
         <div class="duty-box">
-          <p class="sub-h" style="margin-top:0">맡은 업무 <small>해당하는 것 모두</small></p>
+          <p class="sub-h" style="margin-top:0">맡은 업무 <small>해당하는 것 모두 · 교과만 담당하면 고르지 않아도 됩니다</small></p>
           <label class="check"><input type="checkbox" name="isHr"> <span>담임</span>
             <select name="hrGrade">${opt(3, 2)}</select>학년 <select name="hrCls">${opt(CLASSES, 1)}</select>반</label>
           <label class="check"><input type="checkbox" name="isHead"> <span>학년부장</span>
@@ -139,7 +141,6 @@ function login() {
       head: fd.get('isHead') ? { grade: +fd.get('headGrade') } : null,
       vice: !!fd.get('isVice'), principal: !!fd.get('isPrin')
     };
-    if (!duties.homeroom && !duties.head && !duties.vice && !duties.principal) return err('맡은 업무를 하나 이상 골라 주세요.');
     T.busy = true;
     try {
       T.me = await store.registerTeacher({ tid, pw, name: fd.get('name').trim(), duties, joinCode: fd.get('code').trim() });
@@ -177,6 +178,7 @@ function rank(a) {
 function home() {
   if (T.resize) { window.removeEventListener('resize', T.resize); T.resize = null; }
   if (T.mode === 'abs') return absTeacherHome(tctx());
+  if (T.mode === 'score') return scoreTeacherHome(tctx());
   const me = T.me, q = T.q.trim();
   const list = TABS.find(t => t[0] === T.tab)[2]()
     .filter(e => !q || `${e.a.student.sid} ${e.a.student.name} ${e.a.destination || ''}`.includes(q));

@@ -19,7 +19,12 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || (isStaff() && resource.data.role == 'student'));
       allow create: if signedIn() && request.auth.uid == uid && (
-        request.resource.data.role == 'student'
+        // 학생: 학교 명단(roster)의 학번·이름·휴대폰 뒤 4자리와 같아야 가입됨
+        (request.resource.data.role == 'student'
+          && request.auth.token.email == request.resource.data.sid + '@yangil-trip.app'
+          && exists(/databases/$(database)/documents/roster/$(request.resource.data.sid))
+          && get(/databases/$(database)/documents/roster/$(request.resource.data.sid)).data.name == request.resource.data.name
+          && get(/databases/$(database)/documents/roster/$(request.resource.data.sid)).data.phone4 == request.resource.data.phone4)
         // 교사: secrets/join 문서의 code(담임) 또는 adminCode(부장·교감·교장)와 같아야 가입됨
         || (request.resource.data.role == 'teacher' && (
               request.resource.data.joinCode == get(/databases/$(database)/documents/secrets/join).data.adminCode
@@ -27,7 +32,7 @@ service cloud.firestore {
                   && request.resource.data.joinCode == get(/databases/$(database)/documents/secrets/join).data.code))));
       // 본인은 서명·이름만 수정 가능 (역할·담당 학년·반은 못 바꿈 → 바꿀 때는 Firebase 콘솔에서)
       allow update: if signedIn() && request.auth.uid == uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sign', 'name']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sign']);
     }
 
     // 교사 가입 코드 (누구도 읽을 수 없음)
@@ -94,6 +99,45 @@ service cloud.firestore {
         || (isStaff() && inScope(resource.data));
       allow delete: if signedIn() && resource.data.studentUid == request.auth.uid
         && resource.data.status in ['draft', 'guardian_pending'];
+    }
+
+    // 학교 학생 명단 (학번·이름·전화번호) — 교사만 읽고 올림
+    match /roster/{sid} {
+      allow read, write: if isStaff();
+    }
+
+    // 성적 확인: 평가 정보
+    match /assessments/{aid} {
+      allow read: if signedIn();
+      allow create: if isStaff() && request.resource.data.ownerUid == request.auth.uid;
+      allow update, delete: if isStaff() && resource.data.ownerUid == request.auth.uid;
+    }
+    // 학생별 성적 1쪽: 올린 선생님과 그 학생만
+    match /scorePages/{pid} {
+      allow read: if signedIn() && (resource.data.ownerUid == request.auth.uid || resource.data.sid == me().sid);
+      allow create: if isStaff() && request.resource.data.ownerUid == request.auth.uid;
+      allow update, delete: if isStaff() && resource.data.ownerUid == request.auth.uid;
+    }
+    // 학생별 성적 1쪽의 PDF 내용
+    match /scorePdfs/{pid} {
+      allow read: if signedIn() && (resource.data.ownerUid == request.auth.uid || resource.data.sid == me().sid);
+      allow create: if isStaff() && request.resource.data.ownerUid == request.auth.uid;
+      allow update, delete: if isStaff() && resource.data.ownerUid == request.auth.uid;
+    }
+    // 확인 서명 / 이의
+    match /scoreConfirms/{pid} {
+      allow read: if signedIn() && (resource.data.ownerUid == request.auth.uid || resource.data.sid == me().sid);
+      // 학생: 조회 기록 → 서명 또는 이의 (제출하면 수정 불가, 선생님이 초기화하면 다시 가능)
+      allow create: if signedIn() && request.resource.data.sid == me().sid
+        && pid == request.resource.data.aid + '_' + request.resource.data.sid
+        && request.resource.data.ownerUid == get(/databases/$(database)/documents/scorePages/$(pid)).data.ownerUid
+        && request.resource.data.status in ['viewed', 'signed', 'objection'];
+      allow update: if signedIn() && resource.data.sid == me().sid && resource.data.status == 'viewed'
+        && request.resource.data.status in ['viewed', 'signed', 'objection']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'signature', 'objection', 'at', 'date', 'viewedAt', 'views']);
+      // 교사: 종이 제출 처리 · 초기화
+      allow create: if isStaff() && request.resource.data.ownerUid == request.auth.uid;
+      allow update, delete: if isStaff() && resource.data.ownerUid == request.auth.uid;
     }
 
     match /settings/{doc} {
