@@ -32,7 +32,7 @@ service cloud.firestore {
                   && request.resource.data.joinCode == get(/databases/$(database)/documents/secrets/join).data.code))));
       // 본인은 서명·이름만 수정 가능 (역할·담당 학년·반은 못 바꿈 → 바꿀 때는 Firebase 콘솔에서)
       allow update: if signedIn() && request.auth.uid == uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sign']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sign', 'pwChanged']);
     }
 
     // 교사 가입 코드 (누구도 읽을 수 없음)

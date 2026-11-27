@@ -22,7 +22,7 @@ store.onAuth(async u => {
   if (S.busy) return;
   if (u && u.role === 'teacher') { location.href = 'teacher.html'; return; }
   S.user = u;
-  if (u && u.sid) { await loadApps(); home(); } else login();
+  if (u && u.sid) { await loadApps(); home(); firstPw(); } else login();
 });
 
 async function loadApps() {
@@ -76,7 +76,7 @@ function login() {
     try {
       S.user = await store.login(sid, pw);
       if (S.user.role === 'teacher') { location.href = 'teacher.html'; return; }
-      await loadApps(); home();
+      await loadApps(); home(); firstPw();
     }
     catch (x) { err(x.message); }
     finally { S.busy = false; }
@@ -91,7 +91,7 @@ function login() {
       [{ label: '취소', value: false }, { label: '등록', value: true, cls: 'primary' }]);
     if (!ok) return;
     S.busy = true;
-    try { S.user = await store.register({ sid, name, phone }); S.apps = []; home(); }
+    try { S.user = await store.register({ sid, name, phone }); S.apps = []; S.abs = []; await loadApps(); home(); firstPw(); }
     catch (x) { err(x.message); }
     finally { S.busy = false; }
   };
@@ -590,6 +590,11 @@ async function sendReport() {
   await saveReport();
   await loadApps();
   share(S.apps.find(x => x.id === a.id) || a, 'report');
+}
+
+// 처음 로그인한 학생은 비밀번호를 바꿔야 계속 쓸 수 있음
+function firstPw() {
+  if (S.user?.role === 'student' && !S.user.pwChanged) passwordModal(S.user, { force: true });
 }
 
 // 결석계 모듈에 넘겨주는 공용 도구
