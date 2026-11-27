@@ -33,8 +33,13 @@ store.onAuth(async u => {
   if (T.busy) return;
   if (!u) return login();
   if (u.role !== 'teacher') return notTeacher();
-  T.me = u; await load(); home();
+  T.me = u; startMode(); await load(); home();
 });
+// 담임·부장·교감·교장이 아닌 교과 선생님은 성적 확인 화면부터
+function startMode() {
+  const d = T.me?.duties || {};
+  if (!d.homeroom && !d.head && !d.vice && !d.principal) T.mode = 'score';
+}
 
 function dutyText(d = {}) {
   const t = [];
@@ -127,7 +132,7 @@ function login() {
     e.preventDefault();
     const fd = new FormData(e.target);
     T.busy = true;
-    try { T.me = await store.loginTeacher(fd.get('tid').trim(), fd.get('pw')); if (T.me.role !== 'teacher') throw new Error('교사 계정이 아닙니다.'); await load(); home(); }
+    try { T.me = await store.loginTeacher(fd.get('tid').trim(), fd.get('pw')); if (T.me.role !== 'teacher') throw new Error('교사 계정이 아닙니다.'); startMode(); await load(); home(); }
     catch (x) { err(x.message); }
     finally { T.busy = false; }
   };
@@ -144,7 +149,7 @@ function login() {
     T.busy = true;
     try {
       T.me = await store.registerTeacher({ tid, pw, name: fd.get('name').trim(), duties, joinCode: fd.get('code').trim() });
-      T.apps = []; await load(); home(); signModal(true);
+      T.apps = []; startMode(); await load(); home(); signModal(true);
     } catch (x) { err(x.message); }
     finally { T.busy = false; }
   };

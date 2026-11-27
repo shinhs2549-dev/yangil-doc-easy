@@ -228,3 +228,9 @@ p.note.row{display:flex;justify-content:space-between;align-items:center}
 .sc-table tr.tot td{border-top:2px solid var(--text);font-size:17px}
 #pg canvas{max-width:100%;height:auto !important;box-shadow:0 1px 4px rgba(0,0,0,.15)}
 textarea#rt,textarea#body{width:100%;padding:10px;border:1px solid #cfd5e2;border-radius:10px;font-size:14px;font-family:inherit}
+
+/* 모바일 가로 넘침 방지 */
+.seg label,.pills label{position:relative}
+input[type=file]{max-width:100%}
+html,body{overflow-x:hidden}
+@media(max-width:480px){.top .hdr-btns .btn{padding:6px 9px;font-size:12.5px}.top .muted{font-size:13px}}

@@ -72,7 +72,8 @@ export async function readPdf(bytes, { roster = {}, gradeHint } = {}) {
     }
     // ② 학번 5자리
     if (!p.ban) {
-      const m = [...text.matchAll(/(?<!\d)([1-3])(0[1-9]|1[0-2])(\d{2})(?!\d)/g)].find(m => !gradeHint || +m[1] === +gradeHint);
+      const all = [...text.matchAll(/(?<!\d)([1-3])(0[1-9]|1[0-2])(\d{2})(?!\d)/g)].filter(m => m[3] !== '00');
+      const m = all.find(m => roster[m[0]]) || all.find(m => !gradeHint || +m[1] === +gradeHint) || all[0];
       if (m) Object.assign(p, { ban: +m[2], num: +m[3], how: 'sid', grade: +m[1] });
     }
     // ③ N반 N번
@@ -90,10 +91,13 @@ export async function readPdf(bytes, { roster = {}, gradeHint } = {}) {
     }
     out.pages.push(p);
   }
+  // 학번으로 찾은 쪽이 많으면 그 학년을 문서 학년으로
+  const gs = out.pages.filter(p => p.grade).map(p => p.grade);
+  if (gs.length) out.grade = gs.sort((a, b) => gs.filter(x => x === b).length - gs.filter(x => x === a).length)[0];
   // 학번·이름 채우기
   for (const p of out.pages) {
     if (p.ban) {
-      const gr = p.grade || out.grade;
+      const gr = p.grade || out.grade || gradeHint;
       if (gr) p.sid = `${gr}${pad2(p.ban)}${pad2(p.num)}`;
     }
     if (p.sid && !p.name && roster[p.sid]) p.name = roster[p.sid].name;

@@ -108,6 +108,8 @@ function rosterView(C) {
 function createView(C) {
   const { T, root } = C;
   const today = Cal.todayStr(), m = +today.slice(5, 7), sem = m >= 3 && m <= 8 ? 1 : 2;
+  // 3~5월 1학기 1차, 6~8월 1학기 2차, 9~10월 2학기 1차, 11~2월 2학기 2차
+  const termNow = m >= 3 && m <= 5 ? '1-1' : m <= 8 && m >= 6 ? '1-2' : m >= 9 && m <= 10 ? '2-1' : '2-2';
   root.innerHTML = `
   <header class="top"><button class="btn sm ghost" id="back">← 목록</button><b>새 성적 확인</b><span style="width:60px"></span></header>
   <main class="wrap">
@@ -120,7 +122,7 @@ function createView(C) {
       <p class="sub-h">구분</p>
       <div class="seg"><label><input type="radio" name="kind" value="exam" checked><span>정기시험 (지필평가)</span></label><label><input type="radio" name="kind" value="perf"><span>수행평가</span></label></div>
       <div id="examBox"><p class="sub-h">시험</p>
-        <div class="pills tight">${EXAM_TERMS.map(([k, t], i) => `<label><input type="radio" name="term" value="${k}" ${i === (sem - 1) * 2 ? 'checked' : ''}><span>${t.replace(' 지필평가', '')}</span></label>`).join('')}</div></div>
+        <div class="pills tight">${EXAM_TERMS.map(([k, t]) => `<label><input type="radio" name="term" value="${k}" ${k === termNow ? 'checked' : ''}><span>${t.replace(' 지필평가', '')}</span></label>`).join('')}</div></div>
       <div id="perfBox" hidden>
         <div class="grid2"><label>학기<select id="sem" class="sel"><option ${sem === 1 ? 'selected' : ''}>1</option><option ${sem === 2 ? 'selected' : ''}>2</option></select></label>
         <label>수행평가 이름 <small>선택</small><input id="ptitle" placeholder="예) 맛집 홍보 · 슬로시티"></label></div>
@@ -206,8 +208,11 @@ function createView(C) {
           scores: r.scores, total: r.total, sig: r.sig, order: fi * 10000 + r.pageIndex, b64: b64[r.pageIndex]
         }));
       }
-      await C.store.pagesPut(pages);
-      C.toast(`${pages.length}명 등록했습니다. 이제 학생에게 안내 문자를 보내세요.`);
+      const { ok: fit, big } = splitBig(pages);
+      await C.store.pagesPut(fit);
+      if (big.length || fit.length !== meta.count) await C.store.assessUpdate(aid, { count: fit.length });
+      if (big.length) await C.dialog(bigMsg(big));
+      C.toast(`${fit.length}명 등록했습니다. 이제 학생에게 안내 문자를 보내세요.`);
       detailView(C, aid, 'sms');
     } catch (x) { console.error(x); C.dialog('등록하지 못했습니다.<br><small>' + esc(x.message) + '</small>'); $('#go').disabled = false; $('#go').textContent = '등록하고 학생에게 열기'; }
   };
@@ -275,7 +280,7 @@ export async function detailView(C, aid, tab = 'list') {
   if (tab === 'list') {
     pane.innerHTML = `
       <div class="toolbar">${[['all', '전체'], ['left', '미확인 전체'], ['done', '확인 완료'], ['viewed', '조회만 함'], ['none', '미확인'], ['objection', '이의']].map(([k, t]) => `<button class="btn sm ${filt === k ? 'primary' : ''}" data-f="${k}">${t}</button>`).join('')}
-        <span style="flex:1"></span><button class="btn sm" id="copyLeft">미확인 명단 복사</button></div>
+        <span style="flex:1"></span><button class="btn sm" id="addPdf">PDF 추가 (빠진 학생·전학생)</button><input type="file" id="addFile" accept="application/pdf" multiple hidden><button class="btn sm" id="copyLeft">미확인 명단 복사</button></div>
       <div class="tbl-wrap card" style="padding:0"><table class="tbl"><thead><tr><th>학번</th><th>이름</th><th>상태</th><th>시각</th><th>점수</th><th></th></tr></thead><tbody>
       ${shown.map(r => `<tr data-pid="${r.p.id}">
         <td>${r.p.sid}</td><td>${esc(r.p.name)}</td><td>${chipS(r.st)}${r.c?.objection ? `<div class="obj">${esc(r.c.objection)}</div>` : ''}</td>
@@ -287,6 +292,35 @@ export async function detailView(C, aid, tab = 'list') {
           ${r.c ? '<button class="btn sm ghost" data-a="reset">초기화</button>' : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">해당 학생이 없습니다.</td></tr>'}
       </tbody></table></div>`;
     $$('[data-f]').forEach(b => b.onclick = () => { T.sfilter = b.dataset.f; detailView(C, aid, 'list'); });
+    $('#addPdf').onclick = () => $('#addFile').click();
+    $('#addFile').onchange = async e => {
+      const files = [...e.target.files]; if (!files.length) return;
+      C.toast('PDF 읽는 중…');
+      try {
+        const have = new Set(rows.map(r => r.p.sid)), add = [], miss = [], dup = [];
+        for (const f of files) {
+          const bytes = new Uint8Array(await f.arrayBuffer());
+          const r = await readPdf(bytes, { roster, gradeHint: a.grade });
+          const good = r.pages.filter(p => /^\d{5}$/.test(p.sid || ''));
+          r.pages.filter(p => !/^\d{5}$/.test(p.sid || '')).forEach(p => miss.push(`${f.name} ${p.pageIndex + 1}쪽`));
+          const b64 = await splitPages(bytes, good.map(p => p.pageIndex));
+          good.forEach(p => {
+            if (have.has(p.sid)) dup.push(p.sid);
+            add.push({ aid, sid: p.sid, ownerUid: T.me.uid, name: p.name || roster[p.sid]?.name || '', grade: +p.sid[0], cls: +p.sid.slice(1, 3), num: +p.sid.slice(3),
+              scores: p.scores, total: p.total, sig: p.sig, order: 900000 + add.length, b64: b64[p.pageIndex] });
+          });
+        }
+        if (!add.length) return C.dialog(`학생을 찾은 쪽이 없습니다.${miss.length ? `<br><small>${miss.map(esc).join(', ')}</small>` : ''}`);
+        const okGo = await C.dialog(`<b>${add.length}명</b>을 추가할까요?${dup.length ? `<br><small class="red">이미 있는 ${dup.length}명(${dup.join(', ')})은 새 PDF로 바뀝니다. 서명 기록은 남습니다.</small>` : ''}${miss.length ? `<br><small class="muted">학번을 못 찾은 ${miss.length}쪽은 빠집니다.</small>` : ''}`,
+          [{ label: '취소', value: false }, { label: '추가', value: true, cls: 'primary' }]);
+        if (!okGo) return;
+        const { ok: fit, big } = splitBig(add);
+        await C.store.pagesPut(fit);
+        await C.store.assessUpdate(aid, { count: new Set([...have, ...fit.map(p => p.sid)]).size });
+        if (big.length) await C.dialog(bigMsg(big));
+        C.toast(`${fit.length}명을 추가했습니다.`); detailView(C, aid, 'list');
+      } catch (x) { console.error(x); C.dialog('추가하지 못했습니다.<br><small>' + esc(x.message) + '</small>'); }
+    };
     $('#copyLeft').onclick = async () => {
       const t = left.map(r => `${r.p.sid}\t${r.p.name}\t${ST[r.st][0]}`).join('\n');
       try { await navigator.clipboard.writeText(t); C.toast(`${left.length}명을 복사했습니다.`); } catch { C.dialog(`<textarea style="width:100%;height:200px">${esc(t)}</textarea>`); }
@@ -369,6 +403,11 @@ export async function detailView(C, aid, tab = 'list') {
     };
   }
 }
+
+// Firestore 문서 1개 최대 1MB → 너무 큰 쪽(스캔 이미지 등)은 빼고 알려 줌
+const MAX_B64 = 900000;
+function splitBig(pages) { return { ok: pages.filter(p => p.b64 && p.b64.length <= MAX_B64), big: pages.filter(p => !p.b64 || p.b64.length > MAX_B64) }; }
+const bigMsg = big => `<b>${big.length}명</b>은 PDF 쪽 용량이 너무 커서(약 650KB 초과) 올리지 못했습니다.<br><small>${big.map(p => `${p.sid} ${esc(p.name)}`).join(', ')}<br>스캔본이면 해상도를 낮추거나, NEIS에서 PDF로 바로 저장한 파일을 써 주세요.</small>`;
 
 async function viewPage(C, r) {
   const m = document.createElement('div'); m.className = 'modal';
