@@ -1,0 +1,104 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function isStaff() { return signedIn() && me().role == 'teacher'; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    // 교사의 담당 범위: 교감·교장은 전체, 학년부장은 자기 학년, 담임은 자기 반만
+    function inScope(d) {
+      let du = me().duties;
+      return du.vice == true || du.principal == true
+        || (du.head != null && du.head.grade == d.student.grade)
+        || (du.homeroom != null && du.homeroom.grade == d.student.grade && du.homeroom.cls == d.student.cls);
+    }
+    // 부장·교감·교장은 관리자 코드로만 가입
+    function isManager(du) { return du.head != null || du.vice == true || du.principal == true; }
+
+    // 사용자 프로필
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || (isStaff() && resource.data.role == 'student'));
+      allow create: if signedIn() && request.auth.uid == uid && (
+        request.resource.data.role == 'student'
+        // 교사: secrets/join 문서의 code(담임) 또는 adminCode(부장·교감·교장)와 같아야 가입됨
+        || (request.resource.data.role == 'teacher' && (
+              request.resource.data.joinCode == get(/databases/$(database)/documents/secrets/join).data.adminCode
+              || (!isManager(request.resource.data.duties)
+                  && request.resource.data.joinCode == get(/databases/$(database)/documents/secrets/join).data.code))));
+      // 본인은 서명·이름만 수정 가능 (역할·담당 학년·반은 못 바꿈 → 바꿀 때는 Firebase 콘솔에서)
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sign', 'name']);
+    }
+
+    // 교사 가입 코드 (누구도 읽을 수 없음)
+    match /secrets/{doc} { allow read, write: if false; }
+
+    // 체험학습 신청서
+    match /applications/{id} {
+      // 문서 ID(추측 불가능한 20자리)를 아는 사람만 1건 열람 가능 → 보호자 링크용
+      allow get: if true;
+      allow list: if signedIn() && (resource.data.studentUid == request.auth.uid || (isStaff() && inScope(resource.data)));
+      allow create: if signedIn()
+        && request.resource.data.studentUid == request.auth.uid
+        && request.resource.data.status in ['draft', 'guardian_pending'];
+      allow update: if
+        // 학생 본인: 결재 전 단계에서만 수정, 보호자 서명은 손댈 수 없음
+        (signedIn() && resource.data.studentUid == request.auth.uid
+          && resource.data.status in ['draft', 'guardian_pending', 'returned']
+          && request.resource.data.status in ['draft', 'guardian_pending']
+          && !changed().hasAny(['guardianSign', 'guardianSignedAt', 'guardianSignName', 'approvals', 'notice']))
+        // 보호자(로그인 없음): 확인 대기 상태에서 서명만 추가하고 제출
+        || (resource.data.status == 'guardian_pending'
+          && changed().hasOnly(['guardianSign', 'guardianSignedAt', 'guardianSignName', 'applyDate', 'status'])
+          && request.resource.data.status == 'submitted')
+        // 학생 본인: 허가된 신청서에 결과보고서 작성·수정 (보호자 서명·결재는 손댈 수 없음)
+        || (signedIn() && resource.data.studentUid == request.auth.uid
+          && resource.data.status == 'approved'
+          && changed().hasOnly(['report', 'updatedAt'])
+          && request.resource.data.report.status in ['draft', 'guardian_pending']
+          && ((!('report' in resource.data)
+               && !request.resource.data.report.keys().hasAny(['guardianSign', 'guardianSignName', 'guardianSignedAt', 'approvals']))
+            || (('report' in resource.data)
+               && resource.data.report.status in ['draft', 'guardian_pending', 'returned']
+               && !request.resource.data.report.diff(resource.data.report).affectedKeys().hasAny(['guardianSign', 'guardianSignName', 'guardianSignedAt', 'approvals']))))
+        // 보호자(로그인 없음): 결과보고서 확인 대기 상태에서 서명만 추가하고 제출
+        || (('report' in resource.data) && resource.data.report.status == 'guardian_pending'
+          && changed().hasOnly(['report'])
+          && request.resource.data.report.status == 'submitted'
+          && request.resource.data.report.diff(resource.data.report).affectedKeys().hasOnly(['guardianSign', 'guardianSignName', 'guardianSignedAt', 'submitDate', 'status']))
+        // 교사: 담당 범위 안에서만 결재·반려·불허·날짜 수정
+        || (isStaff() && inScope(resource.data));
+      allow delete: if signedIn() && resource.data.studentUid == request.auth.uid
+        && resource.data.status in ['draft', 'guardian_pending'];
+    }
+
+    // 결석계 (결석 신고서 + 학부모 의견서 + 담임교사 확인서)
+    match /absences/{id} {
+      allow get: if true; // 보호자 서명 링크용 (추측 불가능한 문서 ID)
+      allow list: if signedIn() && (resource.data.studentUid == request.auth.uid || (isStaff() && inScope(resource.data)));
+      allow create: if signedIn()
+        && request.resource.data.studentUid == request.auth.uid
+        && request.resource.data.status in ['draft', 'guardian_pending']
+        && !request.resource.data.keys().hasAny(['guardianSign', 'confirm']);
+      allow update: if
+        // 학생 본인: 담임 확인 전까지만 수정 (보호자 서명·담임 확인서는 손댈 수 없음)
+        (signedIn() && resource.data.studentUid == request.auth.uid
+          && resource.data.status in ['draft', 'guardian_pending', 'returned']
+          && request.resource.data.status in ['draft', 'guardian_pending']
+          && !changed().hasAny(['guardianSign', 'guardianName', 'guardianRelation', 'parentOpinion', 'guardianSignedAt', 'confirm']))
+        // 보호자(로그인 없음): 서명·의견만 추가하고 제출
+        || (resource.data.status == 'guardian_pending'
+          && changed().hasOnly(['guardianSign', 'guardianName', 'guardianRelation', 'parentOpinion', 'guardianSignedAt', 'submitDate', 'status', 'updatedAt'])
+          && request.resource.data.status == 'submitted')
+        // 교사: 담당 범위 안에서 담임 확인서 작성·반려·날짜 수정
+        || (isStaff() && inScope(resource.data));
+      allow delete: if signedIn() && resource.data.studentUid == request.auth.uid
+        && resource.data.status in ['draft', 'guardian_pending'];
+    }
+
+    match /settings/{doc} {
+      allow read: if true;
+      allow write: if false;
+    }
+  }
+}
